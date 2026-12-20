@@ -1,0 +1,8 @@
+aws_region          = "ap-south-1"
+environment         = "dev"
+admin_cidr             = "YOUR_PUBLIC_IP/32"
+jenkins_ssh_cidr       = "YOUR_PUBLIC_IP/32"
+ec2_key_pair_name      = "shaadi-bazaar-jenkins"
+db_username            = "shaadibazaar"
+db_deletion_protection = true
+# Terraform prompts for db_password if TF_VAR_db_password is not set.

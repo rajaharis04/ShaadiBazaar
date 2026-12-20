@@ -1,0 +1,88 @@
+---
+- name: Configure the Jenkins controller
+  hosts: jenkins
+  become: true
+
+  vars:
+    kubectl_version: v1.34.0
+
+  tasks:
+    - name: Install system packages
+      ansible.builtin.dnf:
+        name:
+          - ca-certificates
+          - curl
+          - docker
+          - git
+          - java-21-amazon-corretto
+          - awscli-2
+          - unzip
+        state: present
+        update_cache: true
+
+    - name: Install the Jenkins repository definition
+      ansible.builtin.get_url:
+        url: https://pkg.jenkins.io/rpm-stable/jenkins.repo
+        dest: /etc/yum.repos.d/jenkins.repo
+        mode: "0644"
+
+    - name: Install the Jenkins signing key
+      ansible.builtin.rpm_key:
+        state: present
+        key: https://pkg.jenkins.io/rpm-stable/jenkins.io-2023.key
+
+    - name: Install the HashiCorp repository definition
+      ansible.builtin.get_url:
+        url: https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
+        dest: /etc/yum.repos.d/hashicorp.repo
+        mode: "0644"
+
+    - name: Install Jenkins and Terraform
+      ansible.builtin.dnf:
+        name:
+          - jenkins
+          - terraform
+        state: present
+        update_cache: true
+
+    - name: Install kubectl
+      ansible.builtin.get_url:
+        url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+
+    - name: Start and enable Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add Jenkins to the Docker group
+      ansible.builtin.user:
+        name: jenkins
+        groups: docker
+        append: true
+      notify: Restart Jenkins
+
+    - name: Install Jenkins pipeline plugins
+      ansible.builtin.command:
+        argv:
+          - jenkins-plugin-cli
+          - --plugins
+          - git
+          - workflow-aggregator
+      args:
+        creates: /var/lib/jenkins/plugins/workflow-aggregator.jpi
+      notify: Restart Jenkins
+
+    - name: Start and enable Jenkins
+      ansible.builtin.service:
+        name: jenkins
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart Jenkins
+      ansible.builtin.service:
+        name: jenkins
+        state: restarted

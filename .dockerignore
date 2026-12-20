@@ -1,0 +1,15 @@
+.git
+.git/**
+**/.DS_Store
+**/node_modules
+backend/.env
+backend/uploads
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/terraform.tfvars
+**/terraform.tfvars.json
+**/.env
+**/.env.*
+!**/.env.example
+tests/e2e/.venv

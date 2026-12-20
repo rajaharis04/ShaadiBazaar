@@ -6,11 +6,33 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const path = require('path');
+const {
+  Counter,
+  Histogram,
+  Registry,
+  collectDefaultMetrics,
+  contentType
+} = require('@prometheus-io/client');
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+const metricsRegistry = new Registry();
+collectDefaultMetrics({ register: metricsRegistry });
+const httpRequests = new Counter({
+  name: 'http_requests_total',
+  help: 'Total number of HTTP requests',
+  labelNames: ['method', 'status_code'],
+  registers: [metricsRegistry]
+});
+const httpRequestDuration = new Histogram({
+  name: 'http_request_duration_seconds',
+  help: 'HTTP request duration in seconds',
+  labelNames: ['method', 'status_code'],
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+  registers: [metricsRegistry]
+});
 const allowedOrigins = new Set([
   process.env.FRONTEND_URL,
   'http://127.0.0.1:5500',
@@ -26,6 +48,15 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use((req, res, next) => {
+  const stopTimer = httpRequestDuration.startTimer({ method: req.method });
+  res.once('finish', () => {
+    const labels = { method: req.method, status_code: String(res.statusCode) };
+    httpRequests.inc(labels);
+    stopTimer(labels);
+  });
+  next();
+});
 
 // Request logger (development)
 if (process.env.NODE_ENV === 'development') {
@@ -76,6 +107,25 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime() });
 });
 
+app.get('/api/ready', async (_req, res) => {
+  try {
+    await require('./db').query('SELECT 1');
+    res.json({ status: 'ready' });
+  } catch (error) {
+    console.error('Readiness check failed:', error.message);
+    res.status(503).json({ status: 'not_ready' });
+  }
+});
+
+app.get('/metrics', async (_req, res, next) => {
+  try {
+    res.set('Content-Type', contentType);
+    res.end(await metricsRegistry.metrics());
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ============================================================
 // 404 HANDLER
 // ============================================================
@@ -101,6 +151,7 @@ if (require.main === module) {
   if (!process.env.JWT_SECRET) {
     throw new Error('JWT_SECRET must be configured');
   }
+  require('./storage').validateStorageConfig();
 
   const pool = require('./db');
   pool.query('SELECT 1')

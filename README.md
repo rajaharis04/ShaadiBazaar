@@ -1,89 +1,83 @@
 # Shaadi Bazaar
 
-A Pakistani wedding marketplace demo for products, services, bookings, and orders.
+A Pakistani wedding marketplace for products, services, bookings, and orders.
 
 ## Technology
 
-| Area | Technology |
-|---|---|
-| Frontend | Static HTML, CSS, and vanilla JavaScript |
-| API | Node.js and Express |
-| Database | Local PostgreSQL |
-| Authentication | Backend-issued JWTs and bcrypt password hashes |
-| Image uploads | Local `backend/uploads` directory |
-| Email | Optional Gmail SMTP for OTP and notifications |
-| Payments | Demo-only JazzCash/Easypaisa/Cash on Delivery selection |
+| Area | Local development | AWS deployment |
+|---|---|---|
+| Frontend | Nginx container / static files | Nginx on Amazon EKS |
+| API | Node.js, Express | Node.js on Amazon EKS |
+| Database | PostgreSQL 16 | Amazon RDS for PostgreSQL |
+| Images | Local uploads volume | Private S3 bucket behind CloudFront |
+| Containers | Docker Compose | Amazon ECR |
+| Infrastructure | — | Terraform |
+| Configuration | — | Ansible-managed Jenkins on EC2 |
+| CI/CD | — | GitHub Actions validation; Jenkins pipeline, GitHub polling |
+| Orchestration | — | Amazon EKS / Kubernetes |
+| Browser checks | Selenium | Selenium in the Jenkins pipeline |
+| Monitoring | Prometheus metrics endpoint | Prometheus and Grafana |
 
-## Requirements
+## Run locally with Docker Compose
 
-- Node.js 20 or newer
-- Docker with Docker Compose
-- VS Code Live Server (or another static HTTP server) for the frontend
+Requirements: Docker with the Compose plugin, and Node.js 20 or newer if running backend scripts from the host.
 
-## Run locally
-
-1. Start the local PostgreSQL database from the project root:
-
-   ```sh
-   docker compose up -d postgres
-   ```
-
-2. Create the backend environment file:
+1. Copy the local environment template and set a long random `JWT_SECRET`, an `ADMIN_EMAIL`, and an `ADMIN_PASSWORD` of at least 12 characters:
 
    ```sh
    cp backend/.env.example backend/.env
    ```
 
-   Set `JWT_SECRET` to a long random value. Set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` (at least 12 characters). The example database URL matches the included Compose service.
-
-3. Install backend dependencies and initialize the database:
+2. Build and start PostgreSQL, the API, and the frontend:
 
    ```sh
-   cd backend
-   npm install
-   npm run db:setup
-   npm run db:seed
-   npm run create-admin
-   npm start
+   docker compose up -d --build
    ```
 
-   The API listens on `http://localhost:5001`; its health endpoint is `http://localhost:5001/api/health`.
+3. Initialize the database and create the administrator:
 
-   `db:seed` is intended for an empty development database. It clears existing product/service data and related records before adding demo products and services.
+   ```sh
+   docker compose exec backend npm run db:setup
+   docker compose exec backend npm run db:seed
+   docker compose exec backend npm run create-admin
+   ```
 
-4. Open the `frontend` folder using VS Code Live Server. The frontend is configured to call `http://localhost:5001/api` in `frontend/js/config.js`. If the static server uses a different origin, set that origin in `FRONTEND_URL` in `backend/.env`.
+4. Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The API health check is at [http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health).
 
-5. Sign in through `frontend/auth.html`. Use the administrator email and password configured in `backend/.env`; customer accounts can be registered through the signup form.
+The seed script clears catalogue-related development records before loading demo data. Do not run it against data you want to keep. `docker compose down` preserves database and upload volumes; `docker compose down --volumes` deletes them.
 
-## Email and OTP
+Run the backend tests with `cd backend && npm test`. Run Selenium smoke tests against the Compose stack with:
 
-SMTP is optional for local development. If `EMAIL_USER` and `EMAIL_PASS` are not configured, signup OTPs are printed to the backend terminal in development mode. Configure SMTP before using email flows outside development.
+```sh
+docker compose --profile test up -d selenium
+docker compose --profile test run --rm e2e
+```
 
-## Local images
+## AWS DevOps deployment
 
-Admins can upload JPEG, PNG, WebP, or GIF images up to 5 MB from the product/service forms. Files are stored under `backend/uploads` and served by the API. This directory is local application data and is excluded from Git.
+The repository includes Terraform, Ansible, Docker, Kubernetes, Jenkins, Selenium, Prometheus, and Grafana configuration for an AWS EKS development environment in `ap-south-1`. **No AWS resources are created by these files until you run Terraform.** EKS, NAT Gateway, EC2, RDS, and load balancers can incur ongoing charges. Review the [step-by-step deployment guide](docs/devops-guide.md) and AWS Pricing Calculator before provisioning.
 
-## Database scripts
+## Security notes
 
-- `npm run db:setup` creates tables, indexes, and default categories.
-- `npm run db:seed` loads demo catalogue data and resets catalogue-related records.
-- `npm run db:clean` clears development records but keeps administrator accounts.
-- `npm run create-admin` creates or updates the admin account from the environment settings.
+- Never commit `backend/.env`, Terraform state, `terraform.tfvars`, Kubernetes Secrets, SSH private keys, or AWS credentials.
+- Production images use S3/CloudFront for uploads and an IAM role for the API pod; do not put AWS access keys in the application environment.
+- The example EKS service uses a public HTTP load balancer. Add a domain and TLS termination before exposing a production site.
+- Local Compose credentials are for development only.
 
 ## Existing data
 
-The local database starts independently; no existing hosted users, orders, bookings, or catalogue data are copied automatically. Existing customer accounts must be recreated, and catalogue data can be loaded with the local seed script or imported separately.
+The local PostgreSQL database starts independently; hosted users, orders, bookings, and catalogue data are not migrated automatically. Seed data is demo-only.
 
 ## Project layout
 
 ```text
-database/                 PostgreSQL schema and demo data
-backend/controllers/      API and business logic
-backend/middleware/       JWT authentication and admin authorization
-backend/routes/           Express routes
-backend/scripts/           Database setup, seed, cleanup, and admin tools
-frontend/                 Static pages, styles, and browser scripts
-docker-compose.yml        Local PostgreSQL service
+backend/                 Express API, scripts, tests, and Dockerfile
+database/                PostgreSQL schema and demo data
+frontend/                Static pages, Nginx configuration, and Dockerfile
+infra/terraform/         AWS VPC, EKS, ECR, RDS, S3/CloudFront, and Jenkins
+infra/ansible/           Jenkins EC2 configuration
+k8s/                     Kubernetes application resources
+monitoring/              Prometheus ServiceMonitor and Helm values
+tests/e2e/               Selenium browser smoke tests
+Jenkinsfile              CI, image publishing, and EKS deployment pipeline
 ```
-
-The application is now configured for a local PostgreSQL/API stack. AWS deployment architecture and instructions can be documented separately when requested.

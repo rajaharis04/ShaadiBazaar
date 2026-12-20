@@ -1,14 +1,13 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: shaadi-bazaar-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: shaadibazaar
       POSTGRES_USER: shaadibazaar
       POSTGRES_PASSWORD: shaadibazaar
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - shaadi-bazaar-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -17,5 +16,75 @@ services:
       timeout: 3s
       retries: 10
 
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ${BACKEND_ENV_FILE:-./backend/.env}
+    environment:
+      PORT: 5001
+      NODE_ENV: development
+      DATABASE_URL: postgresql://shaadibazaar:shaadibazaar@postgres:5432/shaadibazaar
+      STORAGE_DRIVER: local
+      PUBLIC_API_URL: http://localhost:8080
+    expose:
+      - "5001"
+    volumes:
+      - shaadi-bazaar-uploads:/app/backend/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - shaadi-bazaar-api
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5001/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  selenium:
+    image: selenium/standalone-chrome:latest
+    profiles: ["test"]
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4444/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  e2e:
+    build:
+      context: tests/e2e
+    profiles: ["test"]
+    environment:
+      BASE_URL: http://frontend:8080
+      SELENIUM_REMOTE_URL: http://selenium:4444
+    depends_on:
+      frontend:
+        condition: service_healthy
+      selenium:
+        condition: service_healthy
+
 volumes:
   shaadi-bazaar-postgres-data:
+  shaadi-bazaar-uploads:

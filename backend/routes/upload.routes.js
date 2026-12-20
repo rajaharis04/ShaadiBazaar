@@ -1,13 +1,8 @@
 const express = require('express');
 const multer = require('multer');
-const path = require('path');
-const crypto = require('crypto');
-const fs = require('fs');
 const authMiddleware = require('../middleware/auth.middleware');
 const adminMiddleware = require('../middleware/admin.middleware');
-
-const uploadDirectory = path.join(__dirname, '..', 'uploads');
-fs.mkdirSync(uploadDirectory, { recursive: true });
+const { createMulterStorage, saveImage } = require('../storage');
 
 const imageTypes = new Map([
   ['image/jpeg', '.jpg'],
@@ -17,12 +12,7 @@ const imageTypes = new Map([
 ]);
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploadDirectory,
-    filename: (_req, file, callback) => {
-      callback(null, `${crypto.randomUUID()}${imageTypes.get(file.mimetype) || ''}`);
-    }
-  }),
+  storage: createMulterStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, callback) => {
     if (!imageTypes.has(file.mimetype)) {
@@ -40,15 +30,18 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
     const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     return res.status(status).json({ success: false, message: err.message });
   });
-}, (req, res) => {
+}, async (req, res, next) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'Image file is required' });
   }
+
   const apiOrigin = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  return res.status(201).json({
-    success: true,
-    url: `${apiOrigin}/uploads/${req.file.filename}`
-  });
+  try {
+    const url = await saveImage(req.file, apiOrigin);
+    return res.status(201).json({ success: true, url });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 module.exports = router;

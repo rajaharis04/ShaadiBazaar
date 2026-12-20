@@ -1,5 +1,8 @@
 // Shaadi Bazaar frontend configuration
-const API_BASE = 'http://localhost:5001/api';
+const API_BASE = window.SHAADI_BAZAAR_API_BASE
+  || (['5500', '3000'].includes(window.location.port)
+    ? 'http://localhost:5001/api'
+    : '/api');
 
 // ============================================================
 // Utility Functions (available globally)

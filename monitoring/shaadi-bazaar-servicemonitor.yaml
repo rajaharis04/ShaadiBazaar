@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: shaadi-bazaar-api
+  namespace: shaadi-bazaar
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - shaadi-bazaar
+  selector:
+    matchLabels:
+      app: shaadi-bazaar-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
