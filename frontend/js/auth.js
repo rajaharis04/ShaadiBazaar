@@ -16,8 +16,8 @@ async function logout() {
     await apiCall('/auth/logout', { method: 'POST' });
   } catch (_) {}
 
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_user');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('auth_user');
   showToast('Logged out successfully', 'info');
   setTimeout(() => { window.location.href = 'index.html'; }, 600);
 }

@@ -647,7 +647,7 @@
           </div>
           <div class="f-group"><label class="f-label">Price (Rs.) *</label><input type="number" id="p-price" class="f-input" placeholder="5000" min="0" required></div>
           <div class="f-group"><label class="f-label">Stock *</label><input type="number" id="p-stock" class="f-input" placeholder="10" min="0" required></div>
-          <div class="f-group full"><label class="f-label">Image URL</label><input type="url" id="p-img" class="f-input" placeholder="https://..." oninput="previewImg('p-img','p-img-preview')"><img id="p-img-preview" class="img-preview"></div>
+          <div class="f-group full"><label class="f-label">Image URL</label><input type="url" id="p-img" class="f-input" placeholder="https://..." oninput="previewImg('p-img','p-img-preview')"><label class="f-label" for="p-img-file">Or upload image (max 5 MB)</label><input type="file" id="p-img-file" class="f-input" accept="image/jpeg,image/png,image/webp,image/gif" onchange="previewUpload(event,'p-img-preview')"><img id="p-img-preview" class="img-preview"></div>
           <div class="f-group full"><label class="f-label">Description</label><textarea id="p-desc" class="f-input" placeholder="Product description..."></textarea></div>
           <div class="f-group full">
             <div class="feat-row">
@@ -694,7 +694,7 @@
           </div>
           <div class="f-group"><label class="f-label">Price Per Day (Rs.) *</label><input type="number" id="s-price" class="f-input" placeholder="15000" min="0" required></div>
           <div class="f-group"><label class="f-label">Rating (0-5)</label><input type="number" id="s-rating" class="f-input" placeholder="4.5" min="0" max="5" step="0.1"></div>
-          <div class="f-group full"><label class="f-label">Image URL</label><input type="url" id="s-img" class="f-input" placeholder="https://..." oninput="previewImg('s-img','s-img-preview')"><img id="s-img-preview" class="img-preview"></div>
+          <div class="f-group full"><label class="f-label">Image URL</label><input type="url" id="s-img" class="f-input" placeholder="https://..." oninput="previewImg('s-img','s-img-preview')"><label class="f-label" for="s-img-file">Or upload image (max 5 MB)</label><input type="file" id="s-img-file" class="f-input" accept="image/jpeg,image/png,image/webp,image/gif" onchange="previewUpload(event,'s-img-preview')"><img id="s-img-preview" class="img-preview"></div>
           <div class="f-group full"><label class="f-label">Description</label><textarea id="s-desc" class="f-input" placeholder="Service description..."></textarea></div>
         </div>
       </form>
@@ -871,8 +871,8 @@ function switchPanel(id) {
 // ── Logout ──────────────────────────────────────────────────
 function doLogout() {
   try { apiCall('/auth/logout', { method: 'POST' }); } catch(_) {}
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_user');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('auth_user');
   window.location.href = '../auth.html?tab=admin';
 }
 
@@ -982,6 +982,8 @@ async function saveProduct() {
   const body = { name, category: cat, price, stock, description: document.getElementById('p-desc').value.trim(), image_url: document.getElementById('p-img').value.trim(), is_featured: document.getElementById('p-featured').checked };
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
+    const imageFile = document.getElementById('p-img-file').files[0];
+    if (imageFile) body.image_url = await uploadImage(imageFile);
     if (editingProductId) { await apiCall(`/products/${editingProductId}`, { method:'PUT', body: JSON.stringify(body) }); toast('Product updated!', 'success'); }
     else { await apiCall('/products', { method:'POST', body: JSON.stringify(body) }); toast('Product added!', 'success'); }
     closeProdModal();
@@ -1068,6 +1070,8 @@ async function saveService() {
   const body = { title, provider_name: document.getElementById('s-provider').value.trim(), category: cat, city, price_per_day: parseFloat(document.getElementById('s-price').value)||0, rating: parseFloat(document.getElementById('s-rating').value)||0, description: document.getElementById('s-desc').value.trim(), image_url: document.getElementById('s-img').value.trim() };
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
+    const imageFile = document.getElementById('s-img-file').files[0];
+    if (imageFile) body.image_url = await uploadImage(imageFile);
     if (editingServiceId) { await apiCall(`/services/${editingServiceId}`, { method:'PUT', body: JSON.stringify(body) }); toast('Service updated!', 'success'); }
     else { await apiCall('/services', { method:'POST', body: JSON.stringify(body) }); toast('Service added!', 'success'); }
     closeSvcModal();
@@ -1335,6 +1339,15 @@ function previewImg(inputId, previewId) {
   const img = document.getElementById(previewId);
   if (val) { img.src = val; img.style.display = 'block'; }
   else img.style.display = 'none';
+}
+
+function previewUpload(event, previewId) {
+  const file = event.target.files[0];
+  const img = document.getElementById(previewId);
+  if (file) {
+    img.src = URL.createObjectURL(file);
+    img.style.display = 'block';
+  }
 }
 
 function fmtDate(d) {

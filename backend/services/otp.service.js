@@ -3,6 +3,7 @@
 // ============================================================
 
 const nodemailer = require('nodemailer');
+const { randomInt } = require('crypto');
 
 // In-memory OTP store: { email: { otp, expiresAt } }
 // For production, use Redis or a DB table
@@ -15,7 +16,7 @@ const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
 // Generate a 6-digit OTP
 // ============================================================
 function generateOTP() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(100000, 1000000).toString();
 }
 
 // ============================================================
@@ -63,6 +64,9 @@ function createTransporter() {
 async function sendOTPEmail(email, otp, name = 'User') {
   // If EMAIL_USER is not configured, log OTP to console (dev fallback)
   if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    if (process.env.NODE_ENV !== 'development') {
+      throw new Error('Email delivery must be configured outside development');
+    }
     console.log(`\n📧 [DEV MODE] OTP for ${email}: ${otp}\n`);
     return true;
   }

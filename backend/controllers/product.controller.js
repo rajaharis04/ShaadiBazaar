@@ -1,135 +1,125 @@
-// ============================================================
-// PRODUCT CONTROLLER — CRUD + Search/Filter
-// ============================================================
+const pool = require('../db');
 
-const { supabase, supabaseAdmin } = require('../supabase');
+const PRODUCT_COLUMNS = ['name', 'description', 'price', 'category', 'image_url', 'stock', 'is_featured'];
 
-// GET /api/products
 const getAllProducts = async (req, res) => {
   try {
     const { category, search, min_price, max_price, sort = 'created_at', order = 'desc', featured } = req.query;
+    const values = [];
+    const filters = [];
+    const addFilter = (sql, value) => {
+      values.push(value);
+      filters.push(sql.replace('?', `$${values.length}`));
+    };
 
-    let query = supabaseAdmin.from('products').select('*');
+    if (category) addFilter('category = ?', category);
+    if (featured === 'true') addFilter('is_featured = ?', true);
+    if (min_price !== undefined) addFilter('price >= ?', Number(min_price));
+    if (max_price !== undefined) addFilter('price <= ?', Number(max_price));
+    if (search) addFilter('name ILIKE ?', `%${search}%`);
 
-    if (category) query = query.eq('category', category);
-    if (featured === 'true') query = query.eq('is_featured', true);
-    if (min_price) query = query.gte('price', parseFloat(min_price));
-    if (max_price) query = query.lte('price', parseFloat(max_price));
-    if (search) query = query.ilike('name', `%${search}%`);
-
-    // Sorting
-    const sortField = sort === 'price' ? 'price' : 'created_at';
-    query = query.order(sortField, { ascending: order === 'asc' });
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    res.json({ success: true, count: data.length, products: data });
+    const sortColumn = sort === 'price' ? 'price' : 'created_at';
+    const direction = order === 'asc' ? 'ASC' : 'DESC';
+    const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const { rows } = await pool.query(
+      `SELECT * FROM products ${where} ORDER BY ${sortColumn} ${direction}`,
+      values
+    );
+    return res.json({ success: true, count: rows.length, products: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get products error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve products' });
   }
 };
 
-// GET /api/products/:id
 const getProductById = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { rows: products } = await pool.query('SELECT * FROM products WHERE id = $1', [req.params.id]);
+    if (!products[0]) return res.status(404).json({ success: false, message: 'Product not found' });
 
-    const { data: product, error } = await supabaseAdmin
-      .from('products')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !product) return res.status(404).json({ success: false, message: 'Product not found' });
-
-    // Get reviews for this product
-    const { data: reviews } = await supabaseAdmin
-      .from('reviews')
-      .select('*, users(name)')
-      .eq('product_id', id)
-      .order('created_at', { ascending: false });
-
-    res.json({ success: true, product, reviews: reviews || [] });
+    const { rows: reviews } = await pool.query(
+      `SELECT r.*, json_build_object('name', u.name) AS users
+       FROM reviews r LEFT JOIN users u ON u.id = r.user_id
+       WHERE r.product_id = $1 ORDER BY r.created_at DESC`,
+      [req.params.id]
+    );
+    return res.json({ success: true, product: products[0], reviews });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get product error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve product' });
   }
 };
 
-// POST /api/products (admin only)
 const createProduct = async (req, res) => {
   try {
-    const { name, description, price, category, image_url, stock, is_featured } = req.body;
-
-    if (!name || !price || !category) {
+    const { name, description, price, category, image_url, stock = 10, is_featured = false } = req.body;
+    if (!name || price === undefined || !category) {
       return res.status(400).json({ success: false, message: 'Name, price, and category are required' });
     }
 
-    const { data, error } = await supabaseAdmin
-      .from('products')
-      .insert([{ name, description, price, category, image_url, stock: stock || 10, is_featured: is_featured || false }])
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.status(201).json({ success: true, message: 'Product created', product: data });
+    const { rows } = await pool.query(
+      `INSERT INTO products (name, description, price, category, image_url, stock, is_featured)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [name, description || null, price, category, image_url || null, stock, is_featured]
+    );
+    return res.status(201).json({ success: true, message: 'Product created', product: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Create product error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to create product' });
   }
 };
 
-// PUT /api/products/:id (admin only)
 const updateProduct = async (req, res) => {
   try {
-    const { id } = req.params;
-    const updates = req.body;
-    delete updates.id;
-    delete updates.created_at;
-
-    const { data, error } = await supabaseAdmin
-      .from('products')
-      .update(updates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.json({ success: true, message: 'Product updated', product: data });
+    const { rows } = await updateRow('products', PRODUCT_COLUMNS, req.params.id, req.body);
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Product not found' });
+    return res.json({ success: true, message: 'Product updated', product: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Update product error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update product' });
   }
 };
 
-// DELETE /api/products/:id (admin only)
 const deleteProduct = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { error } = await supabaseAdmin.from('products').delete().eq('id', id);
-    if (error) throw error;
-    res.json({ success: true, message: 'Product deleted' });
+    const { rowCount } = await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ success: false, message: 'Product not found' });
+    return res.json({ success: true, message: 'Product deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Delete product error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete product' });
   }
 };
 
-// POST /api/products/:id/review
 const addReview = async (req, res) => {
   try {
-    const { id } = req.params;
     const { rating, comment } = req.body;
-    const userId = req.user.id;
-
-    const { data, error } = await supabaseAdmin
-      .from('reviews')
-      .insert([{ user_id: userId, product_id: id, rating, comment }])
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.status(201).json({ success: true, review: data });
+    const { rows } = await pool.query(
+      `INSERT INTO reviews (user_id, product_id, rating, comment)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *, (SELECT json_build_object('name', name) FROM users WHERE id = $1) AS users`,
+      [req.user.id, req.params.id, rating, comment || '']
+    );
+    return res.status(201).json({ success: true, review: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Add product review error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to add review' });
   }
 };
+
+async function updateRow(table, allowedColumns, id, updates) {
+  const entries = Object.entries(updates).filter(([key, value]) => allowedColumns.includes(key) && value !== undefined);
+  if (!entries.length) {
+    return pool.query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+  }
+
+  const values = entries.map(([, value]) => value);
+  values.push(id);
+  const setClause = entries.map(([key], index) => `${key} = $${index + 1}`).join(', ');
+  return pool.query(
+    `UPDATE ${table} SET ${setClause} WHERE id = $${values.length} RETURNING *`,
+    values
+  );
+}
 
 module.exports = { getAllProducts, getProductById, createProduct, updateProduct, deleteProduct, addReview };

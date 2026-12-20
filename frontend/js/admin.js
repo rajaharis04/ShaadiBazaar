@@ -104,6 +104,23 @@ async function initManageProducts() {
       preview.style.display = 'block';
     }
   });
+  document.getElementById('product-image-file')?.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    const preview = document.getElementById('product-image-preview');
+    if (file && preview) {
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+      document.getElementById('img-placeholder').style.display = 'none';
+    }
+  });
+  document.getElementById('product-image-url')?.addEventListener('input', (e) => {
+    const preview = document.getElementById('product-image-preview');
+    if (preview && e.target.value) {
+      preview.src = e.target.value;
+      preview.style.display = 'block';
+      document.getElementById('img-placeholder').style.display = 'none';
+    }
+  });
 }
 
 async function loadProductsTable() {
@@ -166,6 +183,7 @@ function openProductModal(productId) {
 
   form?.reset();
   document.getElementById('product-image-preview').style.display = 'none';
+  document.getElementById('img-placeholder').style.display = 'block';
 
   if (productId) {
     const p = (window._adminProducts || []).find(x => x.id === productId);
@@ -213,6 +231,8 @@ async function saveProduct(e) {
   if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
 
   try {
+    const imageFile = document.getElementById('product-image-file')?.files[0];
+    if (imageFile) productData.image_url = await uploadImage(imageFile);
     if (editingProductId) {
       await apiCall(`/products/${editingProductId}`, { method: 'PUT', body: JSON.stringify(productData) });
       showToast('Product updated!', 'success');
@@ -253,6 +273,21 @@ async function initManageServices() {
   document.getElementById('service-modal-close')?.addEventListener('click', closeServiceModal);
   document.getElementById('service-form')?.addEventListener('submit', saveService);
   document.getElementById('admin-service-search')?.addEventListener('input', debounce(filterServicesTable, 300));
+  document.getElementById('service-image-url')?.addEventListener('input', (e) => {
+    const preview = document.getElementById('service-image-preview');
+    if (preview && e.target.value) {
+      preview.src = e.target.value;
+      preview.style.display = 'block';
+    }
+  });
+  document.getElementById('service-image-file')?.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    const preview = document.getElementById('service-image-preview');
+    if (file && preview) {
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+    }
+  });
 }
 
 async function loadServicesTable() {
@@ -307,6 +342,8 @@ function openServiceModal(serviceId) {
   const title = document.getElementById('service-modal-title');
   const form  = document.getElementById('service-form');
   form?.reset();
+  const imagePreview = document.getElementById('service-image-preview');
+  if (imagePreview) imagePreview.style.display = 'none';
 
   if (serviceId) {
     const s = (window._adminServices || []).find(x => x.id === serviceId);
@@ -320,6 +357,10 @@ function openServiceModal(serviceId) {
       document.getElementById('service-rating-input').value   = s.rating;
       document.getElementById('service-desc-input').value     = s.description || '';
       document.getElementById('service-image-url').value      = s.image_url || '';
+      if (s.image_url && imagePreview) {
+        imagePreview.src = s.image_url;
+        imagePreview.style.display = 'block';
+      }
     }
   } else {
     if (title) title.textContent = 'Add New Service';
@@ -350,6 +391,8 @@ async function saveService(e) {
   if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
 
   try {
+    const imageFile = document.getElementById('service-image-file')?.files[0];
+    if (imageFile) serviceData.image_url = await uploadImage(imageFile);
     if (editingServiceId) {
       await apiCall(`/services/${editingServiceId}`, { method: 'PUT', body: JSON.stringify(serviceData) });
       showToast('Service updated!', 'success');
@@ -460,7 +503,7 @@ function debounce(fn, delay) {
 
 async function logout() {
   try { await apiCall('/auth/logout', { method: 'POST' }); } catch (_) {}
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_user');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('auth_user');
   window.location.href = 'admin-login.html';
 }

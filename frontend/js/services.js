@@ -328,7 +328,7 @@ async function handleModalBookingSubmit(e) {
         method: 'PUT',
         body: JSON.stringify({ name, phone, city: user.city })
       });
-      localStorage.setItem('sb_user', JSON.stringify({ ...user, name, phone }));
+      localStorage.setItem('auth_user', JSON.stringify({ ...user, name, phone }));
     }
 
     // 2. Submit the booking to the backend

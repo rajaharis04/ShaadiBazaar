@@ -211,7 +211,7 @@ async function saveProfile(e) {
 
     // Update stored user
     const stored = getCurrentUser();
-    localStorage.setItem('sb_user', JSON.stringify({ ...stored, name, phone, city }));
+    localStorage.setItem('auth_user', JSON.stringify({ ...stored, name, phone, city }));
 
     document.getElementById('profile-name-display').textContent = name;
     document.getElementById('profile-initial').textContent = name?.[0]?.toUpperCase() || '?';

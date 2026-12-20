@@ -5,30 +5,27 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const path = require('path');
 
-// Load environment variables
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
+const allowedOrigins = new Set([
+  process.env.FRONTEND_URL,
+  'http://127.0.0.1:5500',
+  'http://localhost:5500',
+  'http://localhost:3000'
+].filter(Boolean));
 
-// ============================================================
-// MIDDLEWARE
-// ============================================================
 app.use(cors({
-  origin: [
-    process.env.FRONTEND_URL || 'http://localhost:3000',
-    'http://127.0.0.1:5500',
-    'http://localhost:5500',
-    'https://shaadi-bazaar.netlify.app',
-    'https://shaadi-bazaar-1eiecepe4-rajaharis04s-projects.vercel.app',
-    'https://shaadi-bazaar-fxms2r9vc-rajaharis04s-projects.vercel.app'  // naya URL
-  ],
+  origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
   credentials: true
 }));
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // Request logger (development)
 if (process.env.NODE_ENV === 'development') {
@@ -50,6 +47,7 @@ const adminRoutes = require('./routes/admin.routes');
 const categoryRoutes = require('./routes/category.routes');
 const cartRoutes = require('./routes/cart.routes');
 const reviewRoutes = require('./routes/review.routes');
+const uploadRoutes = require('./routes/upload.routes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
@@ -60,6 +58,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 // ============================================================
 // HEALTH CHECK
@@ -98,10 +97,23 @@ app.use((err, _req, res, _next) => {
 // ============================================================
 // START SERVER
 // ============================================================
-app.listen(PORT, () => {
-  console.log(`\n💍 Shaadi Bazaar Backend`);
-  console.log(`🚀 Server running on: http://localhost:${PORT}`);
-  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}\n`);
-});
+if (require.main === module) {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET must be configured');
+  }
+
+  const pool = require('./db');
+  pool.query('SELECT 1')
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`\nShaadi Bazaar API listening on port ${PORT}`);
+        console.log(`Environment: ${process.env.NODE_ENV || 'development'}\n`);
+      });
+    })
+    .catch((error) => {
+      console.error('Unable to connect to PostgreSQL:', error.message);
+      process.exitCode = 1;
+    });
+}
 
 module.exports = app;

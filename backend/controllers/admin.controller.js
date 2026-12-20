@@ -1,139 +1,149 @@
-// ============================================================
-// ADMIN CONTROLLER — Stats, All Orders/Bookings, Status Updates
-// ============================================================
+const pool = require('../db');
+const {
+  sendUserOrderStatusUpdateEmail,
+  sendUserBookingStatusUpdateEmail
+} = require('../services/email.service');
 
-const { supabaseAdmin } = require('../supabase');
-const { sendUserOrderStatusUpdateEmail, sendUserBookingStatusUpdateEmail } = require('../services/email.service');
+const ORDER_SELECT = `SELECT o.*,
+  json_build_object('name', u.name, 'email', u.email, 'phone', u.phone) AS users,
+  COALESCE(json_agg(json_build_object(
+    'quantity', oi.quantity, 'price', oi.price,
+    'products', json_build_object('name', p.name)
+  )) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS order_items
+  FROM orders o
+  JOIN users u ON u.id = o.user_id
+  LEFT JOIN order_items oi ON oi.order_id = o.id
+  LEFT JOIN products p ON p.id = oi.product_id`;
 
-// GET /api/admin/stats
-const getStats = async (req, res) => {
+const BOOKING_SELECT = `SELECT b.*,
+  json_build_object('name', u.name, 'email', u.email, 'phone', u.phone) AS users,
+  json_build_object('title', s.title, 'provider_name', s.provider_name,
+    'category', s.category, 'city', s.city) AS services
+  FROM bookings b
+  JOIN users u ON u.id = b.user_id
+  JOIN services s ON s.id = b.service_id`;
+
+const getStats = async (_req, res) => {
   try {
-    const [
-      { count: totalUsers },
-      { count: totalProducts },
-      { count: totalServices },
-      { count: totalOrders },
-      { count: totalBookings },
-      { data: revenue }
-    ] = await Promise.all([
-      supabaseAdmin.from('users').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('products').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('services').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('orders').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('bookings').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('orders').select('total_amount').eq('status', 'confirmed')
-    ]);
-
-    const totalRevenue = revenue?.reduce((sum, o) => sum + parseFloat(o.total_amount), 0) || 0;
-
-    res.json({
+    const { rows } = await pool.query(
+      `SELECT
+        (SELECT COUNT(*) FROM users) AS total_users,
+        (SELECT COUNT(*) FROM products) AS total_products,
+        (SELECT COUNT(*) FROM services) AS total_services,
+        (SELECT COUNT(*) FROM orders) AS total_orders,
+        (SELECT COUNT(*) FROM bookings) AS total_bookings,
+        COALESCE((SELECT SUM(total_amount) FROM orders WHERE status = 'confirmed'), 0) AS total_revenue`
+    );
+    const stats = rows[0];
+    return res.json({
       success: true,
-      stats: { totalUsers, totalProducts, totalServices, totalOrders, totalBookings, totalRevenue }
+      stats: {
+        totalUsers: Number(stats.total_users),
+        totalProducts: Number(stats.total_products),
+        totalServices: Number(stats.total_services),
+        totalOrders: Number(stats.total_orders),
+        totalBookings: Number(stats.total_bookings),
+        totalRevenue: Number(stats.total_revenue)
+      }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get admin stats error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve statistics' });
   }
 };
 
-// GET /api/admin/orders
-const getAllOrders = async (req, res) => {
+const getAllOrders = async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('orders')
-      .select('*, users(name, email, phone), order_items(quantity, price, products(name))')
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ success: true, orders: data });
+    const { rows } = await pool.query(`${ORDER_SELECT} GROUP BY o.id, u.id ORDER BY o.created_at DESC`);
+    return res.json({ success: true, orders: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get admin orders error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve orders' });
   }
 };
 
-// PUT /api/admin/orders/:id
 const updateOrderStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const { data, error } = await supabaseAdmin
-      .from('orders').update({ status }).eq('id', req.params.id).select().single();
-    if (error) throw error;
-
-    // Send status update email to user asynchronously
-    if (data && data.user_id) {
-      supabaseAdmin
-        .from('users')
-        .select('*')
-        .eq('id', data.user_id)
-        .single()
-        .then(({ data: userProfile }) => {
-          if (userProfile) {
-            return sendUserOrderStatusUpdateEmail(data, userProfile);
-          }
-        })
-        .catch(emailErr => {
-          console.error('Failed to send user order status update email:', emailErr);
-        });
+    if (!['pending', 'confirmed', 'delivered', 'cancelled'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid order status' });
     }
 
-    res.json({ success: true, order: data });
+    const { rows } = await pool.query(
+      'UPDATE orders SET status = $1 WHERE id = $2 RETURNING *',
+      [status, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Order not found' });
+    const order = rows[0];
+
+    const { rows: users } = await pool.query(
+      'SELECT id, name, email, phone, city, role FROM users WHERE id = $1',
+      [order.user_id]
+    );
+    if (users[0]) {
+      sendUserOrderStatusUpdateEmail(order, users[0]).catch((err) => {
+        console.error('Failed to send order status email:', err);
+      });
+    }
+    return res.json({ success: true, order });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Update order status error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update order status' });
   }
 };
 
-// GET /api/admin/bookings
-const getAllBookings = async (req, res) => {
+const getAllBookings = async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('bookings')
-      .select('*, users(name, email, phone), services(title, category, city)')
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ success: true, bookings: data });
+    const { rows } = await pool.query(`${BOOKING_SELECT} ORDER BY b.created_at DESC`);
+    return res.json({ success: true, bookings: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get admin bookings error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve bookings' });
   }
 };
 
-// PUT /api/admin/bookings/:id
 const updateBookingStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const { data, error } = await supabaseAdmin
-      .from('bookings').update({ status }).eq('id', req.params.id).select().single();
-    if (error) throw error;
-
-    // Send status update email to user asynchronously
-    if (data && data.user_id) {
-      Promise.all([
-        supabaseAdmin.from('users').select('*').eq('id', data.user_id).single(),
-        supabaseAdmin.from('bookings').select('*, services(title, provider_name, category, city)').eq('id', data.id).single()
-      ])
-      .then(([{ data: userProfile }, { data: bookingWithService }]) => {
-        if (userProfile && bookingWithService) {
-          return sendUserBookingStatusUpdateEmail(bookingWithService, userProfile);
-        }
-      })
-      .catch(emailErr => {
-        console.error('Failed to send user booking status update email:', emailErr);
-      });
+    if (!['pending', 'confirmed', 'cancelled'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid booking status' });
     }
 
-    res.json({ success: true, booking: data });
+    const { rows } = await pool.query(
+      'UPDATE bookings SET status = $1 WHERE id = $2 RETURNING *',
+      [status, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Booking not found' });
+
+    const { rows: bookings } = await pool.query(`${BOOKING_SELECT} WHERE b.id = $1`, [req.params.id]);
+    const booking = bookings[0];
+    sendUserBookingStatusUpdateEmail(booking, booking.users).catch((err) => {
+      console.error('Failed to send booking status email:', err);
+    });
+    return res.json({ success: true, booking });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Update booking status error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update booking status' });
   }
 };
 
-// GET /api/admin/users
-const getAllUsers = async (req, res) => {
+const getAllUsers = async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('users').select('*').order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ success: true, users: data });
+    const { rows } = await pool.query(
+      'SELECT id, name, email, phone, city, role, created_at FROM users ORDER BY created_at DESC'
+    );
+    return res.json({ success: true, users: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get admin users error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve users' });
   }
 };
 
-module.exports = { getStats, getAllOrders, updateOrderStatus, getAllBookings, updateBookingStatus, getAllUsers };
+module.exports = {
+  getStats,
+  getAllOrders,
+  updateOrderStatus,
+  getAllBookings,
+  updateBookingStatus,
+  getAllUsers
+};

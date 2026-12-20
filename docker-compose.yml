@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shaadi-bazaar-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shaadibazaar
+      POSTGRES_USER: shaadibazaar
+      POSTGRES_PASSWORD: shaadibazaar
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - shaadi-bazaar-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shaadibazaar -d shaadibazaar"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  shaadi-bazaar-postgres-data:

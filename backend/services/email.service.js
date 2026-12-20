@@ -5,7 +5,7 @@
 const nodemailer = require('nodemailer');
 
 // Admin Email configuration
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'megamart316@gmail.com';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@shaadibazaar.local';
 
 // Create Nodemailer Transporter using Gmail SMTP settings
 function createTransporter() {

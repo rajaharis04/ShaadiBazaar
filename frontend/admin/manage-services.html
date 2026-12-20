@@ -6,7 +6,6 @@
   <title>Manage Services — Shaadi Bazaar Admin</title>
   <link rel="stylesheet" href="../css/style.css">
   <link rel="stylesheet" href="../css/admin.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body data-page="manage-services">
 
@@ -125,6 +124,9 @@
         <div class="form-group full-width">
           <label class="form-label">Image URL</label>
           <input type="url" id="service-image-url" class="form-control" placeholder="https://images.unsplash.com/...">
+          <label class="form-label" for="service-image-file">Or upload image (max 5 MB)</label>
+          <input type="file" id="service-image-file" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif">
+          <img id="service-image-preview" src="" alt="Service image preview" style="display:none;max-width:180px;margin-top:8px">
         </div>
       </div>
       <div style="display:flex;gap:1rem;margin-top:1.5rem">

@@ -1,30 +1,5 @@
-// ============================================================
-// SHAADI BAZAAR — FRONTEND CONFIG
-// Replace BOTH values below with your actual Supabase credentials
-// ============================================================
-
-const SUPABASE_URL = 'https://tvaasweoknmymxfbgvix.supabase.co';       // e.g. https://xyzabc.supabase.co
-const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2YWFzd2Vva25teW14ZmJndml4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEzNzUwOTEsImV4cCI6MjA5Njk1MTA5MX0.4SifqADtMsMvvmUx5XCoYgeoh5HD57UovnRlXBs71-k';  // from Project Settings > API
-
-// Backend API base URL
-const API_BASE = 'https://shaadibazaar-production-3275.up.railway.app/api';  // Change to Render URL for production
-
-// ============================================================
-// Initialize Supabase Client
-// ============================================================
-const { createClient } = supabase;
-const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON);
-
-// Automatically set session on supabaseClient if token is present
-(function () {
-  const token = localStorage.getItem('sb_token');
-  if (token) {
-    supabaseClient.auth.setSession({
-      access_token: token,
-      refresh_token: ''
-    }).catch(err => console.error('Failed to set Supabase session on client:', err));
-  }
-})();
+// Shaadi Bazaar frontend configuration
+const API_BASE = 'http://localhost:5001/api';
 
 // ============================================================
 // Utility Functions (available globally)
@@ -46,7 +21,13 @@ function showToast(message, type = 'success') {
   const icons = { success: '✓ ', error: '✕ ', warning: '! ', info: 'i ' };
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `<span class="toast-icon">${icons[type]}</span><span class="toast-msg">${message}</span>`;
+  const icon = document.createElement('span');
+  icon.className = 'toast-icon';
+  icon.textContent = icons[type] || icons.info;
+  const text = document.createElement('span');
+  text.className = 'toast-msg';
+  text.textContent = message;
+  toast.append(icon, text);
 
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 3200);
@@ -139,15 +120,20 @@ function statusBadge(status) {
  * Get auth token from localStorage
  */
 function getToken() {
-  return localStorage.getItem('sb_token');
+  return localStorage.getItem('auth_token');
 }
 
 /**
  * Get current user from localStorage
  */
 function getCurrentUser() {
-  const u = localStorage.getItem('sb_user');
-  return u ? JSON.parse(u) : null;
+  try {
+    const user = localStorage.getItem('auth_user');
+    return user ? JSON.parse(user) : null;
+  } catch (err) {
+    console.error('Stored user data is invalid:', err);
+    return null;
+  }
 }
 
 /**
@@ -179,14 +165,22 @@ function requireAdmin() {
  */
 async function apiCall(endpoint, options = {}) {
   const token = getToken();
-  const headers = { 'Content-Type': 'application/json', ...options.headers };
+  const headers = { ...options.headers };
+  if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
-  const data = await res.json();
+  const data = res.status === 204 ? {} : await res.json();
 
   if (!res.ok) throw new Error(data.message || 'API error');
   return data;
+}
+
+async function uploadImage(file) {
+  const formData = new FormData();
+  formData.append('image', file);
+  const result = await apiCall('/uploads', { method: 'POST', body: formData });
+  return result.url;
 }
 
 /**
@@ -282,8 +276,8 @@ async function logout() {
     await apiCall('/auth/logout', { method: 'POST' });
   } catch (_) { }
 
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_user');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('auth_user');
   showToast('Logged out successfully', 'info');
 
   const isAdminDir = window.location.pathname.includes('/admin/');

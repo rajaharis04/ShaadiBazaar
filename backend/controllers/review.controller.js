@@ -1,93 +1,55 @@
-// ============================================================
-// REVIEW CONTROLLER — Manage Product & Service Reviews
-// ============================================================
+const pool = require('../db');
 
-const { supabaseAdmin } = require('../supabase');
-
-// GET /api/reviews/:type/:id — Get reviews for a product or service
 const getReviews = async (req, res) => {
   try {
     const { type, id } = req.params;
     if (type !== 'product' && type !== 'service') {
       return res.status(400).json({ success: false, message: 'Invalid review type' });
     }
-
-    const fkColumn = type === 'product' ? 'product_id' : 'service_id';
-
-    const { data: reviews, error } = await supabaseAdmin
-      .from('reviews')
-      .select('*, users(name)')
-      .eq(fkColumn, id)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    res.json({ success: true, reviews });
+    const column = type === 'product' ? 'product_id' : 'service_id';
+    const { rows } = await pool.query(
+      `SELECT r.*, json_build_object('name', u.name) AS users
+       FROM reviews r LEFT JOIN users u ON u.id = r.user_id
+       WHERE r.${column} = $1 ORDER BY r.created_at DESC`,
+      [id]
+    );
+    return res.json({ success: true, reviews: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get reviews error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve reviews' });
   }
 };
 
-// POST /api/reviews/:type/:id — Add review (authenticated)
 const addReview = async (req, res) => {
   try {
     const { type, id } = req.params;
-    const { rating, comment } = req.body;
-    const userId = req.user.id;
-
+    const rating = Number.parseInt(req.body.rating, 10);
     if (type !== 'product' && type !== 'service') {
       return res.status(400).json({ success: false, message: 'Invalid review type' });
     }
-
-    const numericRating = parseInt(rating, 10);
-    if (isNaN(numericRating) || numericRating < 1 || numericRating > 5) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({ success: false, message: 'Rating must be between 1 and 5' });
     }
 
-    const reviewData = {
-      user_id: userId,
-      rating: numericRating,
-      comment: comment || ''
-    };
+    const column = type === 'product' ? 'product_id' : 'service_id';
+    const { rows } = await pool.query(
+      `INSERT INTO reviews (user_id, ${column}, rating, comment)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *, (SELECT json_build_object('name', name) FROM users WHERE id = $1) AS users`,
+      [req.user.id, id, rating, req.body.comment || '']
+    );
 
-    if (type === 'product') {
-      reviewData.product_id = id;
-    } else {
-      reviewData.service_id = id;
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('reviews')
-      .insert([reviewData])
-      .select('*, users(name)')
-      .single();
-
-    if (error) throw error;
-
-    // Asynchronously recalculate average rating for service
     if (type === 'service') {
-      try {
-        const { data: allReviews } = await supabaseAdmin
-          .from('reviews')
-          .select('rating')
-          .eq('service_id', id);
-
-        if (allReviews && allReviews.length > 0) {
-          const total = allReviews.reduce((sum, r) => sum + r.rating, 0);
-          const avgRating = (total / allReviews.length).toFixed(1);
-
-          await supabaseAdmin
-            .from('services')
-            .update({ rating: parseFloat(avgRating) })
-            .eq('id', id);
-        }
-      } catch (ratingErr) {
-        console.error('Failed to update service rating average:', ratingErr);
-      }
+      const { rows: averages } = await pool.query(
+        'SELECT AVG(rating)::numeric(3,1) AS rating FROM reviews WHERE service_id = $1',
+        [id]
+      );
+      await pool.query('UPDATE services SET rating = $1 WHERE id = $2', [averages[0].rating, id]);
     }
-
-    res.status(201).json({ success: true, message: 'Review posted successfully!', review: data });
+    return res.status(201).json({ success: true, message: 'Review posted successfully!', review: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Add review error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to add review' });
   }
 };
 

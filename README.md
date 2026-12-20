@@ -1,241 +1,89 @@
-# 💍 Shaadi Bazaar — Pakistani Wedding E-Commerce Platform
+# Shaadi Bazaar
 
-> Pakistan's #1 wedding marketplace — shop bridal wear, jewellery, mehndi, décor, and book photographers, decorators, caterers!
+A Pakistani wedding marketplace demo for products, services, bookings, and orders.
 
----
+## Technology
 
-## 🛠️ Tech Stack
-
-| Layer | Technology |
+| Area | Technology |
 |---|---|
-| Frontend | HTML + CSS + Vanilla JS |
-| Backend | Node.js + Express.js |
-| Database | Supabase (PostgreSQL) |
-| Auth | Supabase Auth (JWT) |
-| Storage | Supabase Storage |
-| Hosting FE | Netlify |
-| Hosting BE | Render.com |
-| Payment | Mock JazzCash / Easypaisa / COD |
+| Frontend | Static HTML, CSS, and vanilla JavaScript |
+| API | Node.js and Express |
+| Database | Local PostgreSQL |
+| Authentication | Backend-issued JWTs and bcrypt password hashes |
+| Image uploads | Local `backend/uploads` directory |
+| Email | Optional Gmail SMTP for OTP and notifications |
+| Payments | Demo-only JazzCash/Easypaisa/Cash on Delivery selection |
 
----
+## Requirements
 
-## 📁 Project Structure
+- Node.js 20 or newer
+- Docker with Docker Compose
+- VS Code Live Server (or another static HTTP server) for the frontend
 
-```
-ecom/
-├── frontend/          ← All HTML, CSS, JS files
-│   ├── index.html     ← Home page
-│   ├── products.html  ← Products listing
-│   ├── services.html  ← Services listing
-│   ├── cart.html      ← Shopping cart
-│   ├── checkout.html  ← Checkout & payment
-│   ├── dashboard.html ← User dashboard
-│   ├── admin/         ← Admin panel pages
-│   ├── css/           ← Stylesheets
-│   └── js/            ← JavaScript files
-├── backend/           ← Node.js Express API
-│   ├── server.js      ← Entry point
-│   ├── routes/        ← API routes
-│   ├── controllers/   ← Business logic
-│   └── middleware/    ← Auth/Admin guards
-└── database/          ← SQL files
-    ├── schema.sql     ← Run this FIRST
-    └── seed.sql       ← Run this SECOND (50 products, 50 services)
-```
+## Run locally
 
----
+1. Start the local PostgreSQL database from the project root:
 
-## 🚀 Setup Guide
+   ```sh
+   docker compose up -d postgres
+   ```
 
-### Step 1: Create Supabase Project
+2. Create the backend environment file:
 
-1. Go to [supabase.com](https://supabase.com) → Create Account → New Project
-2. Note your **Project URL** and **Anon Key** (Settings → API)
-3. Also copy the **Service Role Key** (Settings → API → Secret)
+   ```sh
+   cp backend/.env.example backend/.env
+   ```
 
-### Step 2: Run Database SQL
+   Set `JWT_SECRET` to a long random value. Set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` (at least 12 characters). The example database URL matches the included Compose service.
 
-In Supabase Dashboard → SQL Editor:
+3. Install backend dependencies and initialize the database:
 
-```sql
--- Run schema.sql FIRST
--- (paste entire content of database/schema.sql)
+   ```sh
+   cd backend
+   npm install
+   npm run db:setup
+   npm run db:seed
+   npm run create-admin
+   npm start
+   ```
 
--- Then run seed.sql
--- (paste entire content of database/seed.sql)
-```
+   The API listens on `http://localhost:5001`; its health endpoint is `http://localhost:5001/api/health`.
 
-### Step 3: Create User Accounts
+   `db:seed` is intended for an empty development database. It clears existing product/service data and related records before adding demo products and services.
 
-In Supabase Dashboard → Authentication → Users → Add User:
+4. Open the `frontend` folder using VS Code Live Server. The frontend is configured to call `http://localhost:5001/api` in `frontend/js/config.js`. If the static server uses a different origin, set that origin in `FRONTEND_URL` in `backend/.env`.
 
-**Admin:**
-- Email: `admin@shaadibazaar.pk`
-- Password: `Admin123!`
+5. Sign in through `frontend/auth.html`. Use the administrator email and password configured in `backend/.env`; customer accounts can be registered through the signup form.
 
-**Customer:**
-- Email: `customer@shaadibazaar.pk`
-- Password: `Customer123!`
+## Email and OTP
 
-Then run in SQL Editor to set admin role:
-```sql
-UPDATE public.users 
-SET role = 'admin', name = 'Admin User', city = 'Karachi'
-WHERE email = 'admin@shaadibazaar.pk';
-```
+SMTP is optional for local development. If `EMAIL_USER` and `EMAIL_PASS` are not configured, signup OTPs are printed to the backend terminal in development mode. Configure SMTP before using email flows outside development.
 
-### Step 4: Configure Backend
+## Local images
 
-```bash
-cd backend
-npm install
+Admins can upload JPEG, PNG, WebP, or GIF images up to 5 MB from the product/service forms. Files are stored under `backend/uploads` and served by the API. This directory is local application data and is excluded from Git.
+
+## Database scripts
+
+- `npm run db:setup` creates tables, indexes, and default categories.
+- `npm run db:seed` loads demo catalogue data and resets catalogue-related records.
+- `npm run db:clean` clears development records but keeps administrator accounts.
+- `npm run create-admin` creates or updates the admin account from the environment settings.
+
+## Existing data
+
+The local database starts independently; no existing hosted users, orders, bookings, or catalogue data are copied automatically. Existing customer accounts must be recreated, and catalogue data can be loaded with the local seed script or imported separately.
+
+## Project layout
+
+```text
+database/                 PostgreSQL schema and demo data
+backend/controllers/      API and business logic
+backend/middleware/       JWT authentication and admin authorization
+backend/routes/           Express routes
+backend/scripts/           Database setup, seed, cleanup, and admin tools
+frontend/                 Static pages, styles, and browser scripts
+docker-compose.yml        Local PostgreSQL service
 ```
 
-Edit `backend/.env` and replace all `YOUR_*` values:
-```
-SUPABASE_URL=https://your-project-id.supabase.co
-SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-```
-
-### Step 5: Configure Frontend
-
-Edit `frontend/js/config.js`:
-```js
-const SUPABASE_URL  = 'https://your-project-id.supabase.co';
-const SUPABASE_ANON = 'your-anon-key';
-const API_BASE      = 'http://localhost:5000/api';  // or your Render URL
-```
-
-### Step 6: Run Backend
-
-```bash
-cd backend
-npm run dev    # Development (with nodemon)
-# or
-npm start      # Production
-```
-
-Backend starts at: **http://localhost:5000**
-
-### Step 7: Open Frontend
-
-Open `frontend/index.html` in browser, or use Live Server VS Code extension.
-
----
-
-## 🔑 Demo Credentials
-
-| Role | Email | Password |
-|---|---|---|
-| Customer | customer@shaadibazaar.pk | Customer123! |
-| Admin | admin@shaadibazaar.pk | Admin123! |
-
----
-
-## 📱 Pages Guide
-
-| Page | URL | Description |
-|---|---|---|
-| Home | /index.html | Hero, featured products/services, calculator |
-| Products | /products.html | All 50 products with filter/search |
-| Product Detail | /product-detail.html?id=UUID | Single product + reviews |
-| Services | /services.html | All 50 services with filter |
-| Service Detail | /service-detail.html?id=UUID | Single service + booking form |
-| Cart | /cart.html | Shopping cart with promo codes |
-| Checkout | /checkout.html | Address + payment + order placement |
-| Login | /login.html | User login |
-| Register | /register.html | User registration |
-| Dashboard | /dashboard.html | Orders, bookings, profile, countdown |
-| Orders | /orders.html | My order history |
-| Admin Login | /admin/admin-login.html | Admin access |
-| Admin Dashboard | /admin/admin-dashboard.html | Stats overview |
-| Manage Products | /admin/manage-products.html | CRUD products |
-| Manage Services | /admin/manage-services.html | CRUD services |
-| Manage Orders | /admin/manage-orders.html | Update order status |
-
----
-
-## 🌐 API Endpoints
-
-```
-POST   /api/auth/register       ← Register new user
-POST   /api/auth/login          ← Login
-POST   /api/auth/logout         ← Logout
-GET    /api/auth/me             ← Get current user (auth required)
-PUT    /api/auth/profile        ← Update profile (auth required)
-
-GET    /api/products            ← All products (filter/search/sort)
-GET    /api/products/:id        ← Single product + reviews
-POST   /api/products            ← Add product (admin only)
-PUT    /api/products/:id        ← Update product (admin only)
-DELETE /api/products/:id        ← Delete product (admin only)
-POST   /api/products/:id/review ← Add review (auth required)
-
-GET    /api/services            ← All services
-GET    /api/services/:id        ← Single service + reviews
-POST   /api/services            ← Add service (admin only)
-PUT    /api/services/:id        ← Update (admin only)
-DELETE /api/services/:id        ← Delete (admin only)
-
-POST   /api/orders              ← Place order (auth required)
-GET    /api/orders/my-orders    ← My orders (auth required)
-GET    /api/orders/:id          ← Order detail (auth required)
-
-POST   /api/bookings            ← Book service (auth required)
-GET    /api/bookings/my-bookings← My bookings (auth required)
-PUT    /api/bookings/:id        ← Update booking (auth required)
-
-GET    /api/admin/stats         ← Dashboard stats (admin)
-GET    /api/admin/orders        ← All orders (admin)
-PUT    /api/admin/orders/:id    ← Update order status (admin)
-GET    /api/admin/bookings      ← All bookings (admin)
-PUT    /api/admin/bookings/:id  ← Update booking status (admin)
-GET    /api/admin/users         ← All users (admin)
-```
-
----
-
-## 🎟️ Promo Codes
-
-| Code | Discount |
-|---|---|
-| SHAADI10 | 10% off |
-| WEDDING20 | 20% off |
-| BARAT15 | 15% off |
-
----
-
-## 🚢 Deployment
-
-### Frontend → Netlify
-1. Create account at [netlify.com](https://netlify.com)
-2. Drag & drop the `frontend/` folder
-3. Update `config.js` API_BASE to your Render URL
-
-### Backend → Render.com
-1. Push backend to GitHub
-2. Create new Web Service on Render.com
-3. Add environment variables from `.env`
-4. Deploy!
-
----
-
-## 👨‍🏫 Features for Professor
-
-| Feature | Concept Covered |
-|---|---|
-| Cart + Checkout | Core e-commerce flow |
-| Supabase Auth + JWT | Secure authentication |
-| Admin Panel CRUD | Backend management |
-| Order tracking | Real-world functionality |
-| Service booking | Mixed business model |
-| Search + Filter | Database querying |
-| Reviews/Ratings | User engagement |
-| Role-based access | Authorization |
-| RLS Policies | Database security |
-| Responsive design | Modern web development |
-
----
-
-*Built with ❤️ for Pakistan's weddings 💍*
+The application is now configured for a local PostgreSQL/API stack. AWS deployment architecture and instructions can be documented separately when requested.

@@ -1,0 +1,6 @@
+.DS_Store
+backend/.env
+backend/node_modules/
+backend/uploads/
+backend/npm-debug.log*
+*.log

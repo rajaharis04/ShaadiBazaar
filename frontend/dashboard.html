@@ -6,7 +6,6 @@
   <title>My Dashboard — Shaadi Bazaar</title>
   <meta name="description" content="Manage your orders, bookings, and wedding plans on Shaadi Bazaar.">
   <link rel="stylesheet" href="css/style.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     /* =====================================================
        DASHBOARD — Matching Site Theme
@@ -1300,8 +1299,8 @@ function switchPanel(id) {
 // ── Logout ──────────────────────────────────────────────────
 function doLogout() {
   try { apiCall('/auth/logout', { method: 'POST' }); } catch (_) {}
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_user');
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('auth_user');
   showToast('Logged out successfully', 'info');
   setTimeout(() => { window.location.href = 'index.html'; }, 700);
 }
@@ -1557,7 +1556,7 @@ async function saveProfile(e) {
   try {
     await apiCall('/auth/profile', { method:'PUT', body: JSON.stringify({ name, phone, city }) });
     const u = { ...currentUser, name, phone, city };
-    localStorage.setItem('sb_user', JSON.stringify(u));
+    localStorage.setItem('auth_user', JSON.stringify(u));
     currentUser = u;
     document.getElementById('sb-name').textContent       = name;
     document.getElementById('avatar').textContent        = (name[0]||'?').toUpperCase();

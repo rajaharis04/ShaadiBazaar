@@ -1,125 +1,131 @@
-// ============================================================
-// ORDER CONTROLLER — Place, View Orders
-// ============================================================
-
-const { supabaseAdmin } = require('../supabase');
+const pool = require('../db');
 const { sendAdminOrderEmail, sendUserOrderConfirmationEmail } = require('../services/email.service');
 
-// POST /api/orders — Place new order
 const placeOrder = async (req, res) => {
-  try {
-    const { items, total_amount, payment_method, address, city } = req.body;
-    const userId = req.user.id;
-
-    if (!items || !items.length || !total_amount || !payment_method || !address || !city) {
-      return res.status(400).json({ success: false, message: 'Missing required order fields' });
-    }
-
-    // Create order
-    const { data: order, error: orderError } = await supabaseAdmin
-      .from('orders')
-      .insert([{ user_id: userId, total_amount, payment_method, address, city, status: 'pending' }])
-      .select().single();
-
-    if (orderError) throw orderError;
-
-    // Create order items
-    const orderItems = items.map(item => ({
-      order_id: order.id,
-      product_id: item.product_id,
-      quantity: item.quantity,
-      price: item.price
-    }));
-
-    const { error: itemsError } = await supabaseAdmin.from('order_items').insert(orderItems);
-    if (itemsError) throw itemsError;
-
-    // Clear user's cart
-    await supabaseAdmin.from('cart_items').delete().eq('user_id', userId);
-
-    // Reduce stock for each product directly using JS to prevent RPC missing errors
-    for (const item of items) {
-      try {
-        const { data: prod } = await supabaseAdmin
-          .from('products')
-          .select('stock')
-          .eq('id', item.product_id)
-          .maybeSingle();
-        if (prod) {
-          const newStock = Math.max(0, (prod.stock || 0) - item.quantity);
-          await supabaseAdmin
-            .from('products')
-            .update({ stock: newStock })
-            .eq('id', item.product_id);
-        }
-      } catch (stockErr) {
-        console.error('Failed to decrement stock for product:', item.product_id, stockErr);
-      }
-    }
-
-    // Fetch product details for email
-    const productIds = items.map(i => i.product_id);
-    const { data: dbProducts } = await supabaseAdmin
-      .from('products')
-      .select('id, name')
-      .in('id', productIds);
-    
-    // Map product names
-    const enrichedItems = items.map(item => {
-      const dbProd = dbProducts?.find(p => p.id === item.product_id);
-      return {
-        ...item,
-        name: dbProd ? dbProd.name : 'Unknown Product'
-      };
-    });
-
-    // Send async email to admin (don't block the response)
-    sendAdminOrderEmail(order, req.user, enrichedItems).catch(err => {
-      console.error('SMTP email error:', err);
-    });
-
-    // Send async email to user (don't block the response)
-    sendUserOrderConfirmationEmail(order, req.user, enrichedItems).catch(err => {
-      console.error('User SMTP email error:', err);
-    });
-
-    res.status(201).json({ success: true, message: 'Order placed successfully!', order });
-  } catch (err) {
-    console.error('Order error:', err);
-    res.status(500).json({ success: false, message: err.message });
+  const { items, payment_method, address, city } = req.body;
+  if (!Array.isArray(items) || !items.length || !payment_method || !address || !city) {
+    return res.status(400).json({ success: false, message: 'Missing required order fields' });
   }
+  if (!['jazzcash', 'easypaisa', 'cod'].includes(payment_method)) {
+    return res.status(400).json({ success: false, message: 'Invalid payment method' });
+  }
+
+  const quantities = new Map();
+  for (const item of items) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.product_id || '') ||
+        !Number.isInteger(item.quantity) || item.quantity < 1) {
+      return res.status(400).json({ success: false, message: 'Order items are invalid' });
+    }
+    quantities.set(item.product_id, (quantities.get(item.product_id) || 0) + item.quantity);
+  }
+
+  const client = await pool.connect();
+  let order;
+  let orderItems;
+  try {
+    await client.query('BEGIN');
+    const productIds = [...quantities.keys()];
+    const { rows: products } = await client.query(
+      'SELECT id, name, price, stock FROM products WHERE id = ANY($1::uuid[]) FOR UPDATE',
+      [productIds]
+    );
+    if (products.length !== productIds.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'One or more products are unavailable' });
+    }
+
+    let subtotal = 0;
+    orderItems = products.map((product) => {
+      const quantity = quantities.get(product.id);
+      if (product.stock < quantity) {
+        throw Object.assign(new Error(`Insufficient stock for ${product.name}`), { status: 409 });
+      }
+      subtotal += Number(product.price) * quantity;
+      return { product_id: product.id, quantity, price: Number(product.price), name: product.name };
+    });
+
+    const delivery = subtotal >= 10000 ? 0 : 250;
+    const totalAmount = subtotal + delivery;
+    const { rows: orders } = await client.query(
+      `INSERT INTO orders (user_id, total_amount, payment_method, address, city, status)
+       VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING *`,
+      [req.user.id, totalAmount, payment_method, address, city]
+    );
+    order = orders[0];
+
+    for (const item of orderItems) {
+      await client.query(
+        'INSERT INTO order_items (order_id, product_id, quantity, price) VALUES ($1, $2, $3, $4)',
+        [order.id, item.product_id, item.quantity, item.price]
+      );
+      await client.query(
+        'UPDATE products SET stock = stock - $1 WHERE id = $2',
+        [item.quantity, item.product_id]
+      );
+    }
+    await client.query('DELETE FROM cart_items WHERE user_id = $1', [req.user.id]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    if (err.status === 409) {
+      return res.status(409).json({ success: false, message: err.message });
+    }
+    if (err.code === '23503') {
+      return res.status(400).json({ success: false, message: 'One or more products are unavailable' });
+    }
+    console.error('Order error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to place order' });
+  } finally {
+    client.release();
+  }
+
+  sendAdminOrderEmail(order, req.user, orderItems).catch((err) => console.error('SMTP email error:', err));
+  sendUserOrderConfirmationEmail(order, req.user, orderItems).catch((err) => console.error('User SMTP email error:', err));
+  return res.status(201).json({ success: true, message: 'Order placed successfully!', order });
 };
 
-// GET /api/orders/my-orders
 const getMyOrders = async (req, res) => {
   try {
-    const { data: orders, error } = await supabaseAdmin
-      .from('orders')
-      .select('*, order_items(*, products(name, image_url))')
-      .eq('user_id', req.user.id)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    res.json({ success: true, orders });
+    const { rows } = await pool.query(
+      `SELECT o.*,
+        COALESCE(json_agg(json_build_object(
+          'id', oi.id, 'product_id', oi.product_id, 'quantity', oi.quantity, 'price', oi.price,
+          'products', json_build_object('name', p.name, 'image_url', p.image_url, 'price', p.price)
+        )) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS order_items
+       FROM orders o
+       LEFT JOIN order_items oi ON oi.order_id = o.id
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE o.user_id = $1
+       GROUP BY o.id ORDER BY o.created_at DESC`,
+      [req.user.id]
+    );
+    return res.json({ success: true, orders: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get user orders error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve orders' });
   }
 };
 
-// GET /api/orders/:id
 const getOrderById = async (req, res) => {
   try {
-    const { data: order, error } = await supabaseAdmin
-      .from('orders')
-      .select('*, order_items(*, products(name, image_url, price))')
-      .eq('id', req.params.id)
-      .eq('user_id', req.user.id)
-      .single();
-
-    if (error || !order) return res.status(404).json({ success: false, message: 'Order not found' });
-    res.json({ success: true, order });
+    const { rows } = await pool.query(
+      `SELECT o.*,
+        COALESCE(json_agg(json_build_object(
+          'id', oi.id, 'product_id', oi.product_id, 'quantity', oi.quantity, 'price', oi.price,
+          'products', json_build_object('name', p.name, 'image_url', p.image_url, 'price', p.price)
+        )) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS order_items
+       FROM orders o
+       LEFT JOIN order_items oi ON oi.order_id = o.id
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE o.id = $1 AND o.user_id = $2
+       GROUP BY o.id`,
+      [req.params.id, req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Order not found' });
+    return res.json({ success: true, order: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get order error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve order' });
   }
 };
 

@@ -1,103 +1,69 @@
-// ============================================================
-// CATEGORY CONTROLLER — CRUD Operations
-// ============================================================
+const pool = require('../db');
 
-const { supabaseAdmin } = require('../supabase');
-
-// GET /api/categories
 const getAllCategories = async (req, res) => {
   try {
-    const { type } = req.query;
-
-    let query = supabaseAdmin.from('categories').select('*').order('name', { ascending: true });
-
-    if (type) {
-      query = query.eq('type', type);
+    const values = [];
+    let where = '';
+    if (req.query.type) {
+      values.push(req.query.type);
+      where = 'WHERE type = $1';
     }
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    res.json({ success: true, count: data.length, categories: data });
+    const { rows } = await pool.query(`SELECT * FROM categories ${where} ORDER BY name`, values);
+    return res.json({ success: true, count: rows.length, categories: rows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Get categories error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve categories' });
   }
 };
 
-// POST /api/categories
 const createCategory = async (req, res) => {
   try {
     const { key, name, type } = req.body;
-
-    if (!key || !name || !type) {
-      return res.status(400).json({ success: false, message: 'Key, name, and type are required' });
+    if (!key || !name || !['product', 'service'].includes(type)) {
+      return res.status(400).json({ success: false, message: 'Key, name, and a valid type are required' });
     }
-
     const formattedKey = key.toLowerCase().trim().replace(/\s+/g, '_');
-
-    const { data, error } = await supabaseAdmin
-      .from('categories')
-      .insert([{ key: formattedKey, name: name.trim(), type }])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.status(201).json({ success: true, message: 'Category created', category: data });
+    const { rows } = await pool.query(
+      'INSERT INTO categories (key, name, type) VALUES ($1, $2, $3) RETURNING *',
+      [formattedKey, name.trim(), type]
+    );
+    return res.status(201).json({ success: true, message: 'Category created', category: rows[0] });
   } catch (err) {
-    if (err.code === '23505') { // unique key violation
+    if (err.code === '23505') {
       return res.status(400).json({ success: false, message: 'A category with this key already exists' });
     }
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Create category error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to create category' });
   }
 };
 
-// PUT /api/categories/:key
 const updateCategory = async (req, res) => {
   try {
-    const { key } = req.params;
     const { name, type } = req.body;
-
-    if (!name || !type) {
-      return res.status(400).json({ success: false, message: 'Name and type are required' });
+    if (!name || !['product', 'service'].includes(type)) {
+      return res.status(400).json({ success: false, message: 'Name and a valid type are required' });
     }
-
-    const { data, error } = await supabaseAdmin
-      .from('categories')
-      .update({ name: name.trim(), type })
-      .eq('key', key)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.json({ success: true, message: 'Category updated', category: data });
+    const { rows } = await pool.query(
+      'UPDATE categories SET name = $1, type = $2 WHERE key = $3 RETURNING *',
+      [name.trim(), type, req.params.key]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Category not found' });
+    return res.json({ success: true, message: 'Category updated', category: rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Update category error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update category' });
   }
 };
 
-// DELETE /api/categories/:key
 const deleteCategory = async (req, res) => {
   try {
-    const { key } = req.params;
-
-    const { error } = await supabaseAdmin
-      .from('categories')
-      .delete()
-      .eq('key', key);
-
-    if (error) throw error;
-
-    res.json({ success: true, message: 'Category deleted' });
+    const { rowCount } = await pool.query('DELETE FROM categories WHERE key = $1', [req.params.key]);
+    if (!rowCount) return res.status(404).json({ success: false, message: 'Category not found' });
+    return res.json({ success: true, message: 'Category deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error('Delete category error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete category' });
   }
 };
 
-module.exports = {
-  getAllCategories,
-  createCategory,
-  updateCategory,
-  deleteCategory
-};
+module.exports = { getAllCategories, createCategory, updateCategory, deleteCategory };

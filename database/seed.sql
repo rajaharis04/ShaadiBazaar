@@ -1,9 +1,9 @@
 -- ============================================================
--- SHAADI BAZAAR — SEED DATA (CONCISE)
--- Run this in your Supabase SQL Editor
+-- SHAADI BAZAAR — SEED DATA
+-- Use only for an empty local development database or when intentionally reseeding.
 -- ============================================================
 
--- Clear existing products and services first
+-- This reset removes related cart items, orders, bookings, and reviews through CASCADE.
 TRUNCATE TABLE public.products CASCADE;
 TRUNCATE TABLE public.services CASCADE;
 
