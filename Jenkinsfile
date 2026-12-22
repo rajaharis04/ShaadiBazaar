@@ -62,6 +62,7 @@ pipeline {
           openssl rand -hex 48 >> backend/.env.ci
           export BACKEND_ENV_FILE=./backend/.env.ci
           export POSTGRES_HOST_PORT=0
+          export FRONTEND_HOST_PORT=0
           project="shaadi-ci-${BUILD_NUMBER}"
 
           docker compose -p "$project" --profile test build backend frontend e2e
@@ -138,6 +139,7 @@ pipeline {
           cleanup_status=0
           BACKEND_ENV_FILE=./backend/.env.ci \
           POSTGRES_HOST_PORT=0 \
+          FRONTEND_HOST_PORT=0 \
           docker compose -p "shaadi-ci-${BUILD_NUMBER}" --profile test down --volumes --remove-orphans \
             || cleanup_status=$?
           rm -f backend/.env.ci
