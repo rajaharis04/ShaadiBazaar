@@ -17,5 +17,5 @@ __pycache__/
 terraform.tfvars
 terraform.tfvars.json
 infra/terraform/backend.hcl
-ansible/inventory.ini
+infra/ansible/inventory.ini
 tests/e2e/.venv/

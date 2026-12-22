@@ -86,13 +86,15 @@ module "eks" {
 
   eks_managed_node_groups = {
     application = {
-      name           = "${local.name}-nodes"
-      ami_type       = "AL2023_x86_64_STANDARD"
-      instance_types = var.node_instance_types
-      min_size       = var.node_min_size
-      max_size       = var.node_max_size
-      desired_size   = var.node_desired_size
-      capacity_type  = "ON_DEMAND"
+      name                     = "${local.name}-nodes"
+      iam_role_name            = "${local.name}-nodes"
+      iam_role_use_name_prefix = false
+      ami_type                 = "AL2023_x86_64_STANDARD"
+      instance_types           = var.node_instance_types
+      min_size                 = var.node_min_size
+      max_size                 = var.node_max_size
+      desired_size             = var.node_desired_size
+      capacity_type            = "ON_DEMAND"
     }
   }
 }
@@ -323,6 +325,37 @@ resource "aws_iam_role_policy_attachment" "api_uploads" {
   policy_arn = aws_iam_policy.api_uploads.arn
 }
 
+# Policy is pinned to the upstream AWS Load Balancer Controller v3.8.0 release.
+resource "aws_iam_role" "aws_load_balancer_controller" {
+  name = "${local.name}-aws-lb-controller"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Federated = module.eks.oidc_provider_arn
+      }
+      Action = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "${replace(module.eks.cluster_oidc_issuer_url, "https://", "")}:sub" = "system:serviceaccount:kube-system:aws-load-balancer-controller"
+          "${replace(module.eks.cluster_oidc_issuer_url, "https://", "")}:aud" = "sts.amazonaws.com"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_policy" "aws_load_balancer_controller" {
+  name   = "${local.name}-aws-lb-controller"
+  policy = file("${path.module}/aws-load-balancer-controller-iam-policy.json")
+}
+
+resource "aws_iam_role_policy_attachment" "aws_load_balancer_controller" {
+  role       = aws_iam_role.aws_load_balancer_controller.name
+  policy_arn = aws_iam_policy.aws_load_balancer_controller.arn
+}
+
 resource "aws_iam_role" "jenkins" {
   name = "${local.name}-jenkins"
   assume_role_policy = jsonencode({
@@ -382,6 +415,11 @@ resource "aws_iam_role_policy_attachment" "jenkins_deploy" {
   policy_arn = aws_iam_policy.jenkins_deploy.arn
 }
 
+resource "aws_iam_role_policy_attachment" "jenkins_ssm" {
+  role       = aws_iam_role.jenkins.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
 resource "aws_eks_access_entry" "jenkins" {
   cluster_name  = module.eks.cluster_name
   principal_arn = aws_iam_role.jenkins.arn
@@ -404,7 +442,13 @@ resource "aws_security_group" "jenkins" {
   name        = "${local.name}-jenkins"
   description = "Restricted Jenkins administration access."
   vpc_id      = module.vpc.vpc_id
-  egress      = []
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "jenkins_ssh" {
@@ -423,12 +467,6 @@ resource "aws_vpc_security_group_ingress_rule" "jenkins_to_eks_api" {
   from_port                    = 443
   to_port                      = 443
   ip_protocol                  = "tcp"
-}
-
-resource "aws_vpc_security_group_egress_rule" "jenkins_egress" {
-  security_group_id = aws_security_group.jenkins.id
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
 }
 
 resource "aws_instance" "jenkins" {

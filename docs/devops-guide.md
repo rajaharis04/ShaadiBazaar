@@ -201,6 +201,31 @@ The EC2 Security Groups restrict Jenkins/SSH and the EKS public API to the CIDRs
 
 ## 6. Run the initial pipeline deployment
 
+The Terraform configuration creates a dedicated IRSA role for the AWS Load Balancer Controller. Install the pinned chart before deploying the frontend Service; creating that public Network Load Balancer will incur AWS charges:
+
+```sh
+helm repo add eks https://aws.github.io/eks-charts --force-update
+helm repo update eks
+ROLE_ARN="$(terraform -chdir=infra/terraform output -raw aws_load_balancer_controller_role_arn)"
+VPC_ID="$(aws eks describe-cluster \
+  --region ap-south-1 \
+  --name "$(terraform -chdir=infra/terraform output -raw eks_cluster_name)" \
+  --query 'cluster.resourcesVpcConfig.vpcId' --output text)"
+helm upgrade --install aws-load-balancer-controller \
+  eks/aws-load-balancer-controller \
+  --version 3.8.0 \
+  --namespace kube-system \
+  --set clusterName="$(terraform -chdir=infra/terraform output -raw eks_cluster_name)" \
+  --set region=ap-south-1 \
+  --set vpcId="$VPC_ID" \
+  --set serviceAccount.create=true \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn'="$ROLE_ARN" \
+  --wait --timeout 5m
+kubectl rollout status deployment/aws-load-balancer-controller \
+  --namespace kube-system --timeout=5m
+```
+
 Before the first Jenkins build, the namespace, ConfigMap, and Secret from step 4 must exist. Then run the `main` branch pipeline from Jenkins.
 
 The Jenkinsfile validates Terraform and Ansible syntax, runs backend tests, builds the Docker images, starts an isolated PostgreSQL/Compose stack, runs Selenium browser smoke tests, pushes immutable build-tagged images to ECR, runs the database schema job, and rolls out the frontend/API to EKS.

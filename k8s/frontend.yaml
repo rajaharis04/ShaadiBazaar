@@ -67,8 +67,11 @@ kind: Service
 metadata:
   name: shaadi-bazaar-frontend
   namespace: shaadi-bazaar
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
 spec:
   type: LoadBalancer
+  loadBalancerClass: service.k8s.aws/nlb
   selector:
     app: shaadi-bazaar-frontend
   ports:
