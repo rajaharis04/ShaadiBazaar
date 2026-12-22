@@ -6,7 +6,7 @@ The configuration is not a production-hardened multi-AZ design: RDS and NAT use 
 
 ## 1. Prepare AWS access and local tools
 
-Install/configure Terraform, AWS CLI v2, Ansible, Docker Compose, `kubectl`, and Helm. The Jenkins EC2 Ansible playbook installs Jenkins, Docker, Terraform, AWS CLI, and `kubectl`; Selenium browsers run in Docker.
+Install/configure Terraform, AWS CLI v2, Ansible, Docker Compose, `kubectl`, and Helm. The Jenkins EC2 Ansible playbook installs Jenkins, Docker, Terraform, AWS CLI, `ansible-core`, the Docker Compose CLI plugin, and `kubectl`; Selenium browsers run in Docker.
 
 1. Use an AWS account/role with permission to create the resources in `infra/terraform`. Prefer AWS IAM Identity Center; do not create long-lived access keys for the application.
 2. Configure and verify the CLI:
