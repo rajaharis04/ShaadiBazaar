@@ -145,7 +145,7 @@ The EC2 Security Groups restrict Jenkins/SSH and the EKS public API to the CIDRs
    DB_USER="$(terraform -chdir=infra/terraform output -raw database_username)"
    SECRET_FILE="$(mktemp)"
    chmod 600 "$SECRET_FILE"
-   printf 'DATABASE_URL=postgresql://%s:%s@%s:5432/%s?sslmode=require\n' \
+   printf 'DATABASE_URL=postgresql://%s:%s@%s:5432/%s?sslmode=verify-full\n' \
      "$DB_USER" "$DB_PASSWORD" "$DB_HOST" "$DB_NAME" > "$SECRET_FILE"
    printf 'JWT_SECRET=%s\nADMIN_EMAIL=%s\nADMIN_PASSWORD=%s\n' \
      "$JWT_SECRET" "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >> "$SECRET_FILE"
@@ -156,6 +156,8 @@ The EC2 Security Groups restrict Jenkins/SSH and the EKS public API to the CIDRs
    rm -f "$SECRET_FILE"
    unset DB_PASSWORD JWT_SECRET ADMIN_EMAIL ADMIN_PASSWORD DB_HOST DB_NAME DB_USER SECRET_FILE
    ```
+
+   The backend image includes a checksum-verified AWS RDS CA bundle and uses full certificate/hostname verification for RDS endpoints.
 
    If using SMTP, add `EMAIL_USER` and `EMAIL_PASS` to this protected Secret using the same secure temporary-file method. Do not commit the generated Secret YAML.
 
