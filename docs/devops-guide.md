@@ -197,7 +197,13 @@ The EC2 Security Groups restrict Jenkins/SSH and the EKS public API to the CIDRs
    Complete Jenkins setup and create a named administrator. Jenkins runs Docker builds and is therefore a privileged host; only allow trusted maintainers to configure jobs.
 
 4. Configure a **Multibranch Pipeline** job for `https://github.com/rajaharis04/ShaadiBazaar.git` and the `main` branch. The Jenkinsfile polls GitHub every five minutes, so an inbound public webhook is not required.
-5. Add the Terraform output `api_uploads_role_arn` as the Jenkins job environment variable `API_UPLOADS_ROLE_ARN`. Jenkins gets AWS permissions from its EC2 instance profile—do **not** add AWS access keys to Jenkins.
+5. In **Manage Jenkins → System → Global properties → Environment variables**, add `API_UPLOADS_ROLE_ARN` using:
+
+   ```sh
+   terraform -chdir=infra/terraform output -raw api_uploads_role_arn
+   ```
+
+   Jenkins gets AWS permissions from its EC2 instance profile—do **not** add AWS access keys to Jenkins.
 
 ## 6. Run the initial pipeline deployment
 
